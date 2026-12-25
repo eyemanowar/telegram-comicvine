@@ -161,11 +161,11 @@ Capitalization doesn't matter. After each add/remove, tap "Yes" to continue or "
             return ASK_SERIES
         if context.user_data['mode'] == 'add':
             processed_comics = self.db.add_many(user.id, series)
-            await update.message.reply_text(f"{processed_comics} was/were processed.\nAdd more series?", reply_markup=self.yes_no)
+            await update.message.reply_text(f"Added {processed_comics} series.\nAdd more series?", reply_markup=self.yes_no)
             return ASK_MORE
         else:
             processed_comics = self.db.remove_many(user.id, series)
-            await update.message.reply_text(f"{processed_comics} was/were processed.\nRemove more series?", reply_markup=self.yes_no)
+            await update.message.reply_text(f"Removed {processed_comics} series.\nRemove more series?", reply_markup=self.yes_no)
             return ASK_MORE
 
     async def handling_series(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -173,11 +173,11 @@ Capitalization doesn't matter. After each add/remove, tap "Yes" to continue or "
         series = update.message.text.lower()
         if context.user_data['mode'] == 'add':
             processed_comics = self.db.add_many(user.id, series)
-            await update.message.reply_text(f"{processed_comics} was/were processed.\nAdd more series?", reply_markup=self.yes_no)
+            await update.message.reply_text(f"Added {processed_comics} series.\nAdd more series?", reply_markup=self.yes_no)
             return ASK_MORE
         else:
             processed_comics = self.db.remove_many(user.id, series)
-            await update.message.reply_text(f"{processed_comics} was/were processed.\nRemove more series?", reply_markup=self.yes_no)
+            await update.message.reply_text(f"Removed {processed_comics} series.\nRemove more series?", reply_markup=self.yes_no)
             return ASK_MORE
 
     async def handling_more(self,update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -239,22 +239,30 @@ Capitalization doesn't matter. After each add/remove, tap "Yes" to continue or "
         self.db.set_filter_mode(update.effective_user.id, mode)
         await update.message.reply_text(f"Mode set to {label}. Back to settings", reply_markup=self.settings_menu)
 
-def main() -> None:
-    """Start the bot."""
-    bot = Bot()
-    application = Application.builder().token(BOT_TOKEN).build()
-    application.add_handler(CommandHandler("start", bot.start))
+def build_application(bot, token):
+    """Create the Telegram application and connect every button and command to the bot."""
+    actions = [
+        (CommandHandler, "start", bot.start),
+        (MessageHandler, filters.Text(["📅 Releases"]), bot.get_new_releases),
+        (MessageHandler, filters.Text(["⚙️ Settings"]), bot.open_settings),
+        (MessageHandler, filters.Text(["⬅ Back"]), bot.back_to_main),
+        (MessageHandler, filters.Text(["⬅ Back To Settings"]), bot.back_to_settings),
+        (MessageHandler, filters.Text(["⚙️ Filter mode"]), bot.filter_settings),
+        (MessageHandler, filters.Text(["📖 Reading List", "🌐 All Series", "🆕 First Issues", "⭐ List + First"]), bot.set_mode),
+        (MessageHandler, filters.Text(["📋 List"]), bot.list_series),
+    ]
+    menu_buttons = filters.Text([
+        button.text
+        for menu in (bot.main_menu, bot.settings_menu, bot.filter_menu)
+        for row in menu.keyboard
+        for button in row
+    ])
 
-    application.add_handler(MessageHandler(filters.Text(["📅 Releases"]), bot.get_new_releases))
-    application.add_handler(MessageHandler(filters.Text(["⚙️ Settings"]), bot.open_settings))
-    application.add_handler(MessageHandler(filters.Text(["⬅ Back"]), bot.back_to_main))
-    application.add_handler(MessageHandler(filters.Text(["⬅ Back To Settings"]), bot.back_to_settings))
-    application.add_handler(MessageHandler(filters.Text(['⚙️ Filter mode']), bot.filter_settings))
-    application.add_handler(MessageHandler(
-        filters.Text(["📖 Reading List", "🌐 All Series", "🆕 First Issues", "⭐ List + First"]),
-        bot.set_mode))
-
-    application.add_handler(MessageHandler(filters.Text(["📋 List"]), bot.list_series))
+    def ends_conversation(action):
+        async def run(update, context):
+            await action(update, context)
+            return ConversationHandler.END
+        return run
 
     handling_series = ConversationHandler(
         entry_points=[
@@ -262,17 +270,31 @@ def main() -> None:
             MessageHandler(filters.Text(["➖ Remove"]), bot.start_remove),
         ],
         states={
-            ASK_SERIES: [MessageHandler(filters.TEXT & ~filters.COMMAND, bot.handling_series),
+            ASK_SERIES: [MessageHandler(filters.TEXT & ~filters.COMMAND & ~menu_buttons, bot.handling_series),
                          MessageHandler(filters.Document.FileExtension("json"), bot.handling_document),
                          MessageHandler(filters.Document.FileExtension("csv"), bot.handling_document),
                          ],
             ASK_MORE: [MessageHandler(filters.Text(["Yes", "No"]), bot.handling_more)]
         },
-        fallbacks=[CommandHandler("cancel", bot.cancel)],
+        # Any other menu button or /start leaves Add/Remove and does its own job.
+        fallbacks=[CommandHandler("cancel", bot.cancel)]
+                  + [handler(trigger, ends_conversation(action)) for handler, trigger, action in actions],
+        allow_reentry=True,  # Add and Remove can be tapped while either one is already running
     )
 
+    application = Application.builder().token(token).build()
     application.add_error_handler(bot.on_error)
+    # Must come first, so an open Add/Remove sees menu buttons before the plain handlers do.
     application.add_handler(handling_series)
-    application.run_polling()
+    for handler, trigger, action in actions:
+        application.add_handler(handler(trigger, action))
+    return application
 
-main()
+
+def main() -> None:
+    """Start the bot."""
+    build_application(Bot(), BOT_TOKEN).run_polling()
+
+
+if __name__ == "__main__":
+    main()
