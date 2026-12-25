@@ -96,7 +96,7 @@ class DbHandler:
             if not comic_title:
                 continue
             removed += 1
-            self.add_series(user_id, comic_title)
+            self.remove_series(user_id, comic_title)
         return removed
 
     def get_filter_mode(self,user_id):
