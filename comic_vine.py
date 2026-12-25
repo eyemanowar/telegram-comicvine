@@ -30,7 +30,7 @@ class ComicVine:
         self.db_handler.init_db()
 
     @staticmethod
-    def prep_content(comic, compact=False):
+    def prep_content(comic):
         image_obj = comic.get('image')
         image = image_obj.get('original_url') if image_obj else None
         title = comic['volume']['name']
@@ -48,14 +48,12 @@ class ComicVine:
                     {"tag": "a", "attrs": {"href": link}, "children": [f'{title}']}
                 ]}
             ]})
-        if not compact:
-            if not comic['description']:
-                description = ''
-            else:
-                cleaned_description = comic['description'].replace('</em>', ' ')
-                cleaned_description = html.unescape(cleaned_description)
-                description = re.sub(r'<.*?>', '', cleaned_description, flags=re.IGNORECASE)
-            comic_content += [{"tag": "p", "children": [description]}]
+        if comic['description']:
+            cleaned_description = comic['description'].replace('</em>', ' ')
+            cleaned_description = html.unescape(cleaned_description)
+            description = re.sub(r'<.*?>', '', cleaned_description, flags=re.IGNORECASE).strip()
+            if description:
+                comic_content.append({"tag": "p", "children": [description]})
         return comic_content
 
     def fetch_issues(self, date):
@@ -89,7 +87,6 @@ class ComicVine:
             sections = [('First Issues', first), ('Reading List', followed)]
 
         return [
-            (name, [(comic['volume']['name'], self.prep_content(comic, compact=filter_mode == 'all'))
-                    for comic in comics])
+            (name, [(comic['volume']['name'], self.prep_content(comic)) for comic in comics])
             for name, comics in sections if comics
         ]

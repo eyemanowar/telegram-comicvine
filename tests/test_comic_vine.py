@@ -26,9 +26,10 @@ comic_no_desc = {
     }
 }
 
-def test_format_comic_no_desc():
-    result = ComicVine.prep_content(comic_no_desc)
-    assert result[-1]['children'] == [''], f'Recieved result is {result[-1]['children']}'
+@pytest.mark.parametrize('description', ['', None, '<p> </p>'])
+def test_no_empty_paragraph_without_description(description):
+    result = ComicVine.prep_content({**comic_no_desc, 'description': description})
+    assert result[-1]['tag'] == 'figure'
 
 def test_format_comic_desc():
     result = ComicVine.prep_content(comic_desc)
@@ -90,3 +91,12 @@ def test_fetches_every_page(comicvine):
 
     assert len(comicvine.fetch_issues(('2026-12-21', '2026-12-27'))) == 130
     assert comicvine.api_handler.get_request.call_count == 2
+
+
+def test_all_series_includes_descriptions(comicvine):
+    comicvine.db_handler.set_filter_mode(1, 'all')
+    comicvine.api_handler.get_request.return_value = {'results': [comic_desc], 'number_of_total_results': 1}
+
+    [(_, [(_, nodes)])] = comicvine.get_new_issues(('2026-12-21', '2026-12-27'), 1)
+
+    assert nodes[-1] == {'tag': 'p', 'children': ['Hello comic test with description']}

@@ -91,7 +91,7 @@ The menu is two-tier:
 - **📖 Reading List** — only series you follow
 - **🆕 First Issues** — only new #1 debuts
 - **⭐ List + First** — your series + new debuts (default)
-- **🌐 All Series** — everything out this week (compact layout)
+- **🌐 All Series** — everything out this week
 
 ### Upload formats
 
