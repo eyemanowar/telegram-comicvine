@@ -66,14 +66,17 @@ class ComicVine:
             if not data['results'] or len(issues) >= data['number_of_total_results']:
                 return issues
 
-    def get_new_issues(self, date, user_id):
+    def get_new_issues(self, date, user_id, issues=None):
         """Return the user's digest as (section name, comics) pairs, comics in alphabetical order.
 
         Each comic is a (title, Telegraph nodes) pair. Sections without comics are left out.
+        Pass issues to reuse releases that were already fetched.
         """
         filter_mode = self.db_handler.get_filter_mode(user_id)
         following_comics = {title_key(title) for title in self.db_handler.get_reading_list(user_id)}
-        issues = sorted(self.fetch_issues(date), key=lambda comic: sort_key(comic['volume']['name']))
+        if issues is None:
+            issues = self.fetch_issues(date)
+        issues = sorted(issues, key=lambda comic: sort_key(comic['volume']['name']))
 
         if filter_mode == 'all':
             sections = [('All Series', issues)]

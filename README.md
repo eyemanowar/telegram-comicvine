@@ -12,6 +12,7 @@ A multi-user Telegram bot that fetches weekly comic book releases from the Comic
 - **Bulk import**: upload your library as free text (one per line), a `.json` file, or a `.csv` file
 - **Filter modes**: choose what `Releases` shows you — reading list only, first issues only, list + first, or everything
 - **Weekly releases**: fetch this week's releases and get a Telegraph link
+- **Weekly digest**: subscribers get their pull list every Wednesday at 10:00 (Warsaw time)
 - **Telegraph publishing**: cover images (with linked titles) and cleaned descriptions; digests over Telegraph's 64 KB page limit are split into even parts
 
 ## Tech Stack
@@ -42,7 +43,7 @@ telegram-comicvine/
 
 ## Data Model (SQLite)
 
-- `users` — one row per Telegram user: `id` (chat_id), `username`, `created_at`, `filter_mode`
+- `users` — one row per Telegram user: `id` (chat_id), `username`, `created_at`, `filter_mode`, `subscribed`, `last_digest_week`
 - `reading_list` — one row per (user, series); `UNIQUE(user_id, series_name)`, foreign key to `users`
 
 Series names are stored lowercase. Case, spaces, dashes, commas and colons are ignored when matching against ComicVine.
@@ -79,6 +80,7 @@ The menu is two-tier:
 
 **Main menu**
 - **📅 Releases** — fetch this week's releases (filtered by your mode) and get a Telegraph link, or several if the digest is too big for one page
+- **🔔 Subscribe / 🔕 Unsubscribe** — turn the weekly digest on or off
 - **⚙️ Settings** — manage your list and filters
 
 **Settings**
@@ -128,7 +130,7 @@ Releases are serialized as Telegraph node JSON:
 - [x] Bulk import (text / JSON / CSV)
 - [x] On-demand weekly releases
 - [x] Filter modes + Settings menu
-- [ ] Recurring weekly digest (scheduled notifications)
+- [x] Recurring weekly digest (scheduled notifications)
 - [ ] Input validation & error handling pass
 - [ ] Bot handler tests
 - [ ] Deployment (PythonAnywhere scheduled task, CI)

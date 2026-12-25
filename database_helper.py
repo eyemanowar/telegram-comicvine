@@ -14,9 +14,18 @@ CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY,
     username TEXT, 
     filter_mode TEXT DEFAULT 'list_and_first',
-    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    subscribed INTEGER NOT NULL DEFAULT 0,
+    last_digest_week TEXT
 );
 """
+
+# Columns added after the first release. init_db adds them to databases that lack them.
+new_user_columns = {
+    'filter_mode': "TEXT DEFAULT 'list_and_first'",
+    'subscribed': 'INTEGER NOT NULL DEFAULT 0',
+    'last_digest_week': 'TEXT',
+}
 
 reading_list_table =   """
 CREATE TABLE IF NOT EXISTS reading_list (
@@ -52,6 +61,10 @@ class DbHandler:
     def init_db(self):
         conn = self.open_connection()
         conn.execute(users_table)
+        existing = {row['name'] for row in conn.execute("PRAGMA table_info(users)")}
+        for column, definition in new_user_columns.items():
+            if column not in existing:
+                conn.execute(f"ALTER TABLE users ADD COLUMN {column} {definition}")
         conn.execute(reading_list_table)
         conn.commit()
         conn.close()
@@ -133,5 +146,32 @@ class DbHandler:
     def set_filter_mode(self,user_id, mode):
         conn = self.open_connection()
         row = conn.execute('UPDATE users SET filter_mode = ? WHERE id = ?', (mode, user_id))
+        conn.commit()
+        conn.close()
+
+    def set_subscribed(self, user_id, subscribed):
+        conn = self.open_connection()
+        conn.execute("UPDATE users SET subscribed = ? WHERE id = ?", (int(subscribed), user_id))
+        conn.commit()
+        conn.close()
+
+    def is_subscribed(self, user_id):
+        conn = self.open_connection()
+        row = conn.execute("SELECT subscribed FROM users WHERE id = ?", (user_id,)).fetchone()
+        conn.close()
+        return bool(row and row['subscribed'])
+
+    def get_pending_subscribers(self, week_start):
+        """Subscribers who haven't been sent the digest for the week starting on this date."""
+        conn = self.open_connection()
+        rows = conn.execute(
+            "SELECT id FROM users WHERE subscribed = 1 AND last_digest_week IS NOT ? ORDER BY id",
+            (week_start,)).fetchall()
+        conn.close()
+        return [row['id'] for row in rows]
+
+    def mark_digest_sent(self, user_id, week_start):
+        conn = self.open_connection()
+        conn.execute("UPDATE users SET last_digest_week = ? WHERE id = ?", (week_start, user_id))
         conn.commit()
         conn.close()

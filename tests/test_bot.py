@@ -44,7 +44,7 @@ def test_add_then_remove(chat):
     assert chat.reading_list() == ['x-men']
 
 
-@pytest.mark.parametrize('button', ['⚙️ Settings', '📋 List', '⬅ Back', '⚙️ Filter mode', '🌐 All Series', '/start'])
+@pytest.mark.parametrize('button', ['⚙️ Settings', '📋 List', '⬅ Back', '⚙️ Filter mode', '🌐 All Series', '🔔 Subscribe', '🔕 Unsubscribe', '/start'])
 def test_menu_button_leaves_add(chat, button):
     chat('➕ Add', button, 'not a series')
     assert chat.reading_list() == []
@@ -76,7 +76,7 @@ def test_links_message(links, expected):
 
 
 @pytest.mark.parametrize('sections, reply', [
-    ([], 'No releases this week for your filter.'),
+    ([], 'try 🌐 All Series in ⚙️ Settings → ⚙️ Filter mode.'),
     ([('Reading List', [])], 'https://telegra.ph/x'),
 ])
 def test_releases_button(chat, monkeypatch, sections, reply):
