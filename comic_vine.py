@@ -1,5 +1,5 @@
 from api_handler import ApiHandler
-from database_helper import DbHandler
+from database_helper import DbHandler, title_key
 # import json
 import html
 import re
@@ -58,6 +58,16 @@ class ComicVine:
             comic_content += [{"tag": "p", "children": [description]}]
         return comic_content
 
+    def fetch_issues(self, date):
+        """Fetch every issue in the date range. ComicVine returns at most 100 per request."""
+        issues = []
+        while True:
+            params = {**self.params, 'filter': f'store_date:{date[0]}|{date[1]}', 'offset': len(issues)}
+            data = self.api_handler.get_request(url=self.url, params=params)
+            issues += data['results']
+            if not data['results'] or len(issues) >= data['number_of_total_results']:
+                return issues
+
     def get_new_issues(self, date, user_id):
         filter_mode = self.db_handler.get_filter_mode(user_id)
         content_for_telegraph_continuous = [
@@ -68,16 +78,14 @@ class ComicVine:
             {"tag": "hr", "children": ["• • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • •"]},
             {"tag": "b", "children": ["New series starting:"]}
         ]
-        self.params['filter'] = f'store_date:{date[0]}|{date[1]}'
-        data = self.api_handler.get_request(url=self.url,params=self.params)
+        issues = self.fetch_issues(date)
         # with open(db_path, 'r') as db_file:
         #     db = json.load(db_file)
         #     following_comics = db.keys()
-        following_comics = self.db_handler.get_reading_list(user_id)
+        following_comics = {title_key(title) for title in self.db_handler.get_reading_list(user_id)}
         if filter_mode == 'list_and_first':
-            for comic in data['results']:
-                comic_name = comic['volume']['name'].replace(":", ' -')
-                if comic_name.lower() in following_comics:
+            for comic in issues:
+                if title_key(comic['volume']['name']) in following_comics:
                     logger.info(f'{comic['volume']['name']} is in reading list')
                     content_for_telegraph_continuous += self.prep_content(comic)
                 elif comic['issue_number'] == '1':
@@ -88,9 +96,8 @@ class ComicVine:
             return content_for_telegraph_continuous + content_for_telegraph_new_series
 
         elif filter_mode == 'list':
-            for comic in data['results']:
-                comic_name = comic['volume']['name'].replace(":", ' -')
-                if comic_name.lower() in following_comics:
+            for comic in issues:
+                if title_key(comic['volume']['name']) in following_comics:
                     logger.info(f'{comic['volume']['name']} is in reading list')
                     content_for_telegraph_continuous += self.prep_content(comic)
             return content_for_telegraph_continuous
@@ -99,7 +106,7 @@ class ComicVine:
             content_for_telegraph_new_series = [
                 {"tag": "b", "children": ["New series starting:"]}
             ]
-            for comic in data['results']:
+            for comic in issues:
                 if comic['issue_number'] == '1':
                     logger.info(f'{comic['volume']['name']} is a new series')
                     content_for_telegraph_new_series += self.prep_content(comic)
@@ -110,6 +117,6 @@ class ComicVine:
             content_for_telegraph_all = [
                 {"tag": "b", "children": ["All series this week:"]},
             ]
-            for comic in data['results']:
+            for comic in issues:
                 content_for_telegraph_all += self.prep_content(comic, compact=True)
             return content_for_telegraph_all

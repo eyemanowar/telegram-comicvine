@@ -1,6 +1,7 @@
 import sqlite3
 from dotenv import load_dotenv
 import os
+import re
 import logging
 
 logger = logging.getLogger(__name__)
@@ -26,6 +27,11 @@ CREATE TABLE IF NOT EXISTS reading_list (
     FOREIGN KEY(user_id) REFERENCES users(id)
 );
 """
+
+def title_key(title):
+    """Form of a title used only for comparing: no case, spaces, dashes, commas or colons."""
+    return re.sub(r'[-\u2013\u2014,:\s]', '', title.lower())
+
 
 class DbHandler:
 
@@ -75,28 +81,37 @@ class DbHandler:
         conn.close()
         return [row['id'] for row in rows]
 
-    def add_many(self, user_id, comic_list):
-        added = 0
+    @staticmethod
+    def split_titles(comic_list):
         if isinstance(comic_list, str):
             comic_list = comic_list.split('\n')
-        for comic in comic_list:
-            comic_title = comic.strip().lower()
-            if not comic_title:
+        return [comic.strip().lower() for comic in comic_list]
+
+    def add_many(self, user_id, comic_list):
+        """Add titles, skipping ones already followed. Returns how many were new."""
+        followed = {title_key(title) for title in self.get_reading_list(user_id)}
+        added = 0
+        for title in self.split_titles(comic_list):
+            key = title_key(title)
+            if not key or key in followed:
                 continue
+            self.add_series(user_id, title)
+            followed.add(key)
             added += 1
-            self.add_series(user_id, comic_title)
         return added
 
     def remove_many(self, user_id, comic_list):
+        """Remove every saved spelling of the given titles. Returns how many titles were found."""
+        saved = {}
+        for title in self.get_reading_list(user_id):
+            saved.setdefault(title_key(title), []).append(title)
         removed = 0
-        if isinstance(comic_list, str):
-            comic_list = comic_list.split('\n')
-        for comic in comic_list:
-            comic_title = comic.strip().lower()
-            if not comic_title:
-                continue
-            removed += 1
-            self.remove_series(user_id, comic_title)
+        for title in self.split_titles(comic_list):
+            spellings = saved.pop(title_key(title), [])
+            for spelling in spellings:
+                self.remove_series(user_id, spelling)
+            if spellings:
+                removed += 1
         return removed
 
     def get_filter_mode(self,user_id):

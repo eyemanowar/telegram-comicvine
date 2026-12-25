@@ -23,3 +23,22 @@ def test_remove_series(db):
     db.add_series(1,"Batman")
     db.remove_series(1, 'Batman')
     assert db.get_reading_list(1) == [], f'Received list is {db.get_reading_list(1)}, when expected []'
+
+def test_add_many_counts_only_new_titles(db):
+    db.add_user(1, 'tester')
+    assert db.add_many(1, 'Batman: Year One\n\nspider-man') == 2
+    assert db.add_many(1, 'batman - year one\nSpider Man\nx-men') == 1
+    assert db.get_reading_list(1) == ['batman: year one', 'spider-man', 'x-men']
+
+def test_remove_many_removes_and_counts_only_followed_titles(db):
+    db.add_user(1, 'tester')
+    db.add_many(1, ['batman: year one', 'x-men'])
+    assert db.remove_many(1, 'Batman - Year One\nnot in the list') == 1
+    assert db.get_reading_list(1) == ['x-men']
+
+def test_remove_many_removes_every_saved_spelling(db):
+    db.add_user(1, 'tester')
+    db.add_series(1, 'bone orchard- tenement')
+    db.add_series(1, 'bone orchard - tenement')
+    assert db.remove_many(1, 'bone orchard: tenement') == 1
+    assert db.get_reading_list(1) == []
