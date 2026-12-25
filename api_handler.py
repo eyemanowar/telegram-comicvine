@@ -1,5 +1,7 @@
 import requests
 
+REQUEST_TIMEOUT = 30  # seconds
+
 class ApiHandler:
 
     def __init__(self):
@@ -15,10 +17,10 @@ class ApiHandler:
     def get_request(self, url, params, expected_status_code=200):
 
         try:
-            response = requests.get(url=url, params=params, headers=self.headers)
+            response = requests.get(url=url, params=params, headers=self.headers, timeout=REQUEST_TIMEOUT)
+            rs_json = response.json()
         except requests.RequestException as e:
             raise RuntimeError(f"API request failed: {e}")
-        rs_json = response.json()
         self.assert_status_code(url=url, received=response.status_code, expected=expected_status_code, response=rs_json)
 
         return rs_json

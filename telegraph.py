@@ -20,7 +20,7 @@ class Telegraph:
             "author_name": self.author,
             "content": json.dumps(content),
             "return_content": "true"
-        })
+        }, timeout=30)
 
         result = page_response.json()
         if result["ok"]:

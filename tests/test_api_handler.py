@@ -34,3 +34,10 @@ def test_get_runtime_error(mock_get):
     handler = ApiHandler()
     with pytest.raises(RuntimeError):
         response = handler.get_request(url='https://test.com', params={})
+
+@patch('api_handler.requests.get')
+def test_broken_response_and_timeout(mock_get):
+    mock_get.return_value.json.side_effect = requests.exceptions.JSONDecodeError('not json', '', 0)
+    with pytest.raises(RuntimeError):
+        ApiHandler().get_request(url='https://test.com', params={})
+    assert mock_get.call_args.kwargs['timeout'] == 30
