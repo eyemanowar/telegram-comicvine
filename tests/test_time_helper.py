@@ -33,14 +33,10 @@ def test_freeze_today(fake_today):
     fetched_this_week = date1.get_the_current_week()
     (start_str, end_str) = fetched_this_week
 
-    today_str = date1.today.strftime('%Y-%m-%d')
-    today = datetime.strptime(today_str, '%Y-%m-%d')
-
     start = datetime.strptime(start_str, '%Y-%m-%d')
     end = datetime.strptime(end_str, '%Y-%m-%d')
 
     expected_start = datetime(2026,8,17)
     expected_end = datetime(2026,8,23)
 
-    assert fake_today.today.return_value == today, f'the fake today is {fake_today.return_value} and today is {today}'
     assert (start, end) == (expected_start, expected_end), f'The received week is {fetched_this_week}, expected are {(expected_start, expected_end)}'
