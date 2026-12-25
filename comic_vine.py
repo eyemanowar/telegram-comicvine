@@ -1,5 +1,5 @@
 from api_handler import ApiHandler
-from database_helper import DbHandler, title_key
+from database_helper import DbHandler, sort_key, title_key
 # import json
 import html
 import re
@@ -38,7 +38,7 @@ class ComicVine:
         link = comic['volume']['site_detail_url']
         comic_content = [
             {"tag": "p", "children": []},
-            {"tag": "hr", "children": ["• • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • •"]},
+            {"tag": "hr"},
             {"tag": "b", "children": [f"{title} #{issue_number}"]},
         ]
         if image:
@@ -69,54 +69,27 @@ class ComicVine:
                 return issues
 
     def get_new_issues(self, date, user_id):
+        """Return the user's digest as (section name, comics) pairs, comics in alphabetical order.
+
+        Each comic is a (title, Telegraph nodes) pair. Sections without comics are left out.
+        """
         filter_mode = self.db_handler.get_filter_mode(user_id)
-        content_for_telegraph_continuous = [
-            {"tag": "b", "children": ["Continuous series:"]},
-        ]
-        content_for_telegraph_new_series = [
-            {"tag": "p", "children": []},
-            {"tag": "hr", "children": ["• • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • • •"]},
-            {"tag": "b", "children": ["New series starting:"]}
-        ]
-        issues = self.fetch_issues(date)
-        # with open(db_path, 'r') as db_file:
-        #     db = json.load(db_file)
-        #     following_comics = db.keys()
         following_comics = {title_key(title) for title in self.db_handler.get_reading_list(user_id)}
-        if filter_mode == 'list_and_first':
-            for comic in issues:
-                if title_key(comic['volume']['name']) in following_comics:
-                    logger.info(f'{comic['volume']['name']} is in reading list')
-                    content_for_telegraph_continuous += self.prep_content(comic)
-                elif comic['issue_number'] == '1':
-                    logger.info(f'{comic['volume']['name']} is a new series')
-                    content_for_telegraph_new_series += self.prep_content(comic)
-                else:
-                    pass
-            return content_for_telegraph_continuous + content_for_telegraph_new_series
+        issues = sorted(self.fetch_issues(date), key=lambda comic: sort_key(comic['volume']['name']))
 
-        elif filter_mode == 'list':
+        if filter_mode == 'all':
+            sections = [('All Series', issues)]
+        else:
+            followed, first = [], []
             for comic in issues:
-                if title_key(comic['volume']['name']) in following_comics:
-                    logger.info(f'{comic['volume']['name']} is in reading list')
-                    content_for_telegraph_continuous += self.prep_content(comic)
-            return content_for_telegraph_continuous
+                if filter_mode != 'first' and title_key(comic['volume']['name']) in following_comics:
+                    followed.append(comic)
+                elif filter_mode != 'list' and comic['issue_number'] == '1':
+                    first.append(comic)
+            sections = [('First Issues', first), ('Reading List', followed)]
 
-        elif filter_mode == 'first':
-            content_for_telegraph_new_series = [
-                {"tag": "b", "children": ["New series starting:"]}
-            ]
-            for comic in issues:
-                if comic['issue_number'] == '1':
-                    logger.info(f'{comic['volume']['name']} is a new series')
-                    content_for_telegraph_new_series += self.prep_content(comic)
-
-            return content_for_telegraph_new_series
-
-        elif filter_mode == 'all':
-            content_for_telegraph_all = [
-                {"tag": "b", "children": ["All series this week:"]},
-            ]
-            for comic in issues:
-                content_for_telegraph_all += self.prep_content(comic, compact=True)
-            return content_for_telegraph_all
+        return [
+            (name, [(comic['volume']['name'], self.prep_content(comic, compact=filter_mode == 'all'))
+                    for comic in comics])
+            for name, comics in sections if comics
+        ]

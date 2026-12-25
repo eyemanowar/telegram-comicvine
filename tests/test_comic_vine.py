@@ -60,10 +60,27 @@ def test_followed_series_matches_whatever_the_symbols(comicvine, saved):
     comicvine.api_handler.get_request.return_value = {
         'results': [make_issue('Batman: Dark Patterns'), make_issue('Batman')], 'number_of_total_results': 2}
 
-    content = comicvine.get_new_issues(('2026-12-21', '2026-12-27'), 1)
+    [(section, comics)] = comicvine.get_new_issues(('2026-12-21', '2026-12-27'), 1)
 
-    titles = [node['children'][0] for node in content if node['tag'] == 'b']
-    assert titles == ['Continuous series:', 'Batman: Dark Patterns #5']
+    assert section == 'Reading List'
+    assert [title for title, _ in comics] == ['Batman: Dark Patterns']
+
+
+@pytest.mark.parametrize('mode, expected', [
+    ('list', [('Reading List', ['aquaman', 'Batman'])]),
+    ('first', [('First Issues', ['aquaman', 'Zorro'])]),
+    ('list_and_first', [('First Issues', ['Zorro']), ('Reading List', ['aquaman', 'Batman'])]),
+    ('all', [('All Series', ['aquaman', 'Batman', 'Conan', 'Zorro'])]),
+])
+def test_sections_and_alphabetical_order(comicvine, mode, expected):
+    comicvine.db_handler.add_many(1, ['batman', 'aquaman'])
+    comicvine.db_handler.set_filter_mode(1, mode)
+    issues = [make_issue('Zorro', '1'), make_issue('Batman'), make_issue('Conan'), make_issue('aquaman', '1')]
+    comicvine.api_handler.get_request.return_value = {'results': issues, 'number_of_total_results': 4}
+
+    sections = comicvine.get_new_issues(('2026-12-21', '2026-12-27'), 1)
+
+    assert [(name, [title for title, _ in comics]) for name, comics in sections] == expected
 
 
 def test_fetches_every_page(comicvine):

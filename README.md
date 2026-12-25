@@ -12,7 +12,7 @@ A multi-user Telegram bot that fetches weekly comic book releases from the Comic
 - **Bulk import**: upload your library as free text (one per line), a `.json` file, or a `.csv` file
 - **Filter modes**: choose what `Releases` shows you — reading list only, first issues only, list + first, or everything
 - **Weekly releases**: fetch this week's releases and get a Telegraph link
-- **Telegraph publishing**: cover images (with linked titles) and cleaned descriptions; a compact card layout keeps large "all" digests under Telegraph's size limit
+- **Telegraph publishing**: cover images (with linked titles) and cleaned descriptions; digests over Telegraph's 64 KB page limit are split into even parts
 
 ## Tech Stack
 
@@ -78,7 +78,7 @@ The SQLite tables are created automatically on first run.
 The menu is two-tier:
 
 **Main menu**
-- **📅 Releases** — fetch this week's releases (filtered by your mode) and get a Telegraph link
+- **📅 Releases** — fetch this week's releases (filtered by your mode) and get a Telegraph link, or several if the digest is too big for one page
 - **⚙️ Settings** — manage your list and filters
 
 **Settings**

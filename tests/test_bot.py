@@ -59,3 +59,27 @@ def test_menu_button_leaves_add_more_question(chat):
     assert chat('➕ Add', 'batman', '⚙️ Settings') == 'Choose settings:'
     chat('not a series')
     assert chat.reading_list() == ['batman']
+
+
+WEEK = ('2026-08-03', '2026-08-09')
+
+
+@pytest.mark.parametrize('links, expected', [
+    ([('Reading List', 'u1')], 'Your pull list for Aug 3 – Aug 9:\nu1'),
+    ([('First Issues', 'u1'), ('Reading List. Part 1', None)],
+     'Your pull list for Aug 3 – Aug 9:\n1. First Issues: u1\n'
+     '2. Reading List. Part 1: could not be published, try again later'),
+    ([('Reading List', None)], "Couldn't publish the digest. Try again later."),
+])
+def test_links_message(links, expected):
+    assert Bot.format_links(WEEK, links) == expected
+
+
+@pytest.mark.parametrize('sections, reply', [
+    ([], 'No releases this week for your filter.'),
+    ([('Reading List', [])], 'https://telegra.ph/x'),
+])
+def test_releases_button(chat, monkeypatch, sections, reply):
+    monkeypatch.setattr('bot.ComicVine.get_new_issues', lambda self, week, user_id: sections)
+    monkeypatch.setattr('bot.Telegraph.publish', lambda self, sections: [('Reading List', 'https://telegra.ph/x')])
+    assert chat('📅 Releases').endswith(reply)

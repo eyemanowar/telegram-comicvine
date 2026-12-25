@@ -2,6 +2,7 @@ import sqlite3
 from dotenv import load_dotenv
 import os
 import re
+import unicodedata
 import logging
 
 logger = logging.getLogger(__name__)
@@ -31,6 +32,12 @@ CREATE TABLE IF NOT EXISTS reading_list (
 def title_key(title):
     """Form of a title used only for comparing: no case, spaces, dashes, commas or colons."""
     return re.sub(r'[-\u2013\u2014,:\s]', '', title.lower())
+
+
+def sort_key(title):
+    """Form of a title used for alphabetical order: no case, accents or leading symbols."""
+    plain = ''.join(c for c in unicodedata.normalize('NFKD', title) if not unicodedata.combining(c)).casefold()
+    return re.sub(r'^[\W_]+', '', plain) or plain
 
 
 class DbHandler:

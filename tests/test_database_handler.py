@@ -1,5 +1,5 @@
 import pytest
-from database_helper import DbHandler
+from database_helper import DbHandler, sort_key
 
 @pytest.fixture
 def db(tmp_path, monkeypatch):
@@ -42,3 +42,7 @@ def test_remove_many_removes_every_saved_spelling(db):
     db.add_series(1, 'bone orchard - tenement')
     assert db.remove_many(1, 'bone orchard: tenement') == 1
     assert db.get_reading_list(1) == []
+
+def test_sort_key_ignores_accents_and_leading_symbols():
+    titles = ['Zorro', '【Oshi No Ko】', 'Élan', '#Batman', 'aquaman', '100 Bullets', '???']
+    assert sorted(titles, key=sort_key) == ['100 Bullets', '???', 'aquaman', '#Batman', 'Élan', '【Oshi No Ko】', 'Zorro']

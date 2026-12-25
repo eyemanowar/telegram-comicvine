@@ -6,6 +6,7 @@ from telegraph import Telegraph
 from comic_vine import ComicVine
 from time_helper import Date
 from dotenv import load_dotenv
+from datetime import datetime
 import json, csv, io, os, logging, asyncio
 
 load_dotenv('keys.env')
@@ -203,17 +204,31 @@ Capitalization doesn't matter. After each add/remove, tap "Yes" to continue or "
         await update.message.reply_text("Getting new releases...")
 
         try:
-            content = await asyncio.to_thread(self.comicvine.get_new_issues, week, user.id)
+            sections = await asyncio.to_thread(self.comicvine.get_new_issues, week, user.id)
         except (RuntimeError, AssertionError) as e:
             logger.error("fetch failed", exc_info=e)
             await update.message.reply_text("Couldn't reach the source. Try again later.")
             return
 
-        result = await asyncio.to_thread(self.tg.make_post, content)
-        if result is None:
-            await update.message.reply_text("Couldn't publish the digest (it may be too large). Try a narrower filter.")
-        else:
-            await update.message.reply_text(f"Here's your pull list for this week:\n{result['result']['url']}")
+        if not sections:
+            await update.message.reply_text("No releases this week for your filter.")
+            return
+
+        links = await asyncio.to_thread(self.tg.publish, sections)
+        await update.message.reply_text(self.format_links(week, links))
+
+    @staticmethod
+    def format_links(week, links):
+        """Build the message with links to every page of the digest."""
+        if not any(url for _, url in links):
+            return "Couldn't publish the digest. Try again later."
+        start, end = (datetime.strptime(day, '%Y-%m-%d') for day in week)
+        header = f"Your pull list for {start:%b} {start.day} – {end:%b} {end.day}:"
+        if len(links) == 1:
+            return f"{header}\n{links[0][1]}"
+        lines = [f"{number}. {label}: {url or 'could not be published, try again later'}"
+                 for number, (label, url) in enumerate(links, start=1)]
+        return "\n".join([header, *lines])
 
     async def open_settings(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("Choose settings:", reply_markup=self.settings_menu)
