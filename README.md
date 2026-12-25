@@ -1,9 +1,7 @@
 # Telegram ComicVine Bot
 
-> **Note on AI usage:** None of the application code in this repository was written by AI.
-> This project is a learning exercise — Claude Code was used only as a tutor (explaining
-> concepts, reviewing code, and helping debug); every line of the implementation was
-> written by the author. (This README and the in-bot help text were drafted with Claude.)
+> **Note on AI usage:** Phases 1–4 of this project were written by hand as a learning exercise,
+> with Claude Code used as a tutor. Later work is LLM-assisted.
 
 A multi-user Telegram bot that fetches weekly comic book releases from the ComicVine API, filters them by each user's preferences, and publishes a formatted digest to Telegraph.
 
@@ -47,7 +45,7 @@ telegram-comicvine/
 - `users` — one row per Telegram user: `id` (chat_id), `username`, `created_at`, `filter_mode`
 - `reading_list` — one row per (user, series); `UNIQUE(user_id, series_name)`, foreign key to `users`
 
-Series names are stored lowercase for case-insensitive matching against ComicVine.
+Series names are stored lowercase. Case, spaces, dashes, commas and colons are ignored when matching against ComicVine.
 
 ## Setup
 

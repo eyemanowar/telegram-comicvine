@@ -40,3 +40,11 @@ def test_freeze_today(fake_today):
     expected_end = datetime(2026,8,23)
 
     assert (start, end) == (expected_start, expected_end), f'The received week is {fetched_this_week}, expected are {(expected_start, expected_end)}'
+
+@patch('time_helper.datetime')
+def test_week_moves_on_without_restart(fake_datetime):
+    running = Date()
+    fake_datetime.today.return_value = datetime(2026, 12, 21)
+    assert running.get_the_current_week() == ('2026-12-21', '2026-12-27')
+    fake_datetime.today.return_value = datetime(2026, 12, 30)
+    assert running.get_the_current_week() == ('2026-12-28', '2027-01-03')
