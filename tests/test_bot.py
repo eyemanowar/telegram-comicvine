@@ -8,6 +8,7 @@ from telegram import Chat, Message, MessageEntity, Update, User
 from telegram.ext import ExtBot
 
 from bot import Bot, build_application
+from time_helper import Date
 
 
 @pytest.fixture
@@ -44,8 +45,9 @@ def test_add_then_remove(chat):
     assert chat.reading_list() == ['x-men']
 
 
-@pytest.mark.parametrize('button', ['⚙️ Settings', '📋 List', '⬅ Back', '⚙️ Filter mode', '🌐 All Series', '🔔 Subscribe', '🔕 Unsubscribe', '/start'])
-def test_menu_button_leaves_add(chat, button):
+@pytest.mark.parametrize('button', ['⚙️ Settings', '📋 List', '⬅ Back', '⚙️ Filter mode', '🌐 All Series', '🔔 Subscribe', '🔕 Unsubscribe', '📅 Releases', '/start'])
+def test_menu_button_leaves_add(chat, monkeypatch, button):
+    monkeypatch.setattr('bot.Releases.fetch', lambda self, *args: ([], 'Metron'))
     chat('➕ Add', button, 'not a series')
     assert chat.reading_list() == []
 
@@ -79,7 +81,15 @@ def test_links_message(links, expected):
     ([], 'try 🌐 All Series in ⚙️ Settings → ⚙️ Filter mode.'),
     ([('Reading List', [])], 'https://telegra.ph/x'),
 ])
-def test_releases_button(chat, monkeypatch, sections, reply):
-    monkeypatch.setattr('bot.ComicVine.get_new_issues', lambda self, week, user_id: sections)
-    monkeypatch.setattr('bot.Telegraph.publish', lambda self, sections: [('Reading List', 'https://telegra.ph/x')])
-    assert chat('📅 Releases').endswith(reply)
+@pytest.mark.parametrize('button, week_method, use_backup', [
+    ('📅 This week', 'get_the_current_week', True),
+    ('📅 Releases', 'get_the_current_week', True),
+    ('⏭ Next week', 'get_the_next_week', False),
+])
+def test_week_buttons(chat, monkeypatch, button, week_method, use_backup, sections, reply):
+    asked = []
+    monkeypatch.setattr('bot.Releases.fetch', lambda self, *args: asked.append(args) or ([], 'Metron'))
+    monkeypatch.setattr('bot.Releases.select', lambda self, releases, user_id: sections)
+    monkeypatch.setattr('bot.Telegraph.publish', lambda self, *args: [('Reading List', 'https://telegra.ph/x')])
+    assert chat(button).endswith(reply)
+    assert asked == [(getattr(Date(), week_method)(), use_backup)]

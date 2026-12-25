@@ -3,15 +3,16 @@
 > **Note on AI usage:** Phases 1–4 of this project were written by hand as a learning exercise,
 > with Claude Code used as a tutor. Later work is LLM-assisted.
 
-A multi-user Telegram bot that fetches weekly comic book releases from the ComicVine API, filters them by each user's preferences, and publishes a formatted digest to Telegraph.
+A multi-user Telegram bot that fetches weekly comic book releases from [Metron](https://metron.cloud), filters them by each user's preferences, and publishes a formatted digest to Telegraph.
 
 ## Features
 
 - **Multi-user**: each Telegram user has their own reading list, stored in SQLite
 - **Reading list management**: add, list, and remove series via an interactive menu
 - **Bulk import**: upload your library as free text (one per line), a `.json` file, or a `.csv` file
-- **Filter modes**: choose what `Releases` shows you — reading list only, first issues only, list + first, or everything
-- **Weekly releases**: fetch this week's releases and get a Telegraph link
+- **Filter modes**: choose what your pull lists show — reading list only, first issues only, list + first, or everything
+- **This week and next week**: get either week's releases as a Telegraph link
+- **Backup source**: this week's releases come from Comic Vine if Metron is down
 - **Weekly digest**: subscribers get their pull list every Wednesday at 10:00 (Warsaw time)
 - **Telegraph publishing**: cover images (with linked titles) and cleaned descriptions; digests over Telegraph's 64 KB page limit are split into even parts
 
@@ -19,7 +20,7 @@ A multi-user Telegram bot that fetches weekly comic book releases from the Comic
 
 - **Python 3.12**
 - **python-telegram-bot** — Telegram Bot API wrapper (async)
-- **requests** — HTTP calls to ComicVine and Telegraph
+- **requests** — HTTP calls to Metron, Comic Vine and Telegraph
 - **SQLite** (`sqlite3`, stdlib) — per-user reading lists and preferences
 - **python-dotenv** — configuration/secrets loading
 - **Flask** — optional backend API (not required to run the bot)
@@ -30,7 +31,9 @@ A multi-user Telegram bot that fetches weekly comic book releases from the Comic
 ```
 telegram-comicvine/
 ├── bot.py              # Telegram bot — handlers, menus, entry point
-├── comic_vine.py       # ComicVine API integration & release filtering
+├── releases.py         # Picks each user's releases and formats them
+├── metron.py           # Metron API (main source)
+├── comic_vine.py       # Comic Vine API (backup source)
 ├── api_handler.py      # Generic HTTP request handler
 ├── telegraph.py        # Telegraph publishing
 ├── database_helper.py  # SQLite schema + reading-list / settings data access
@@ -45,8 +48,9 @@ telegram-comicvine/
 
 - `users` — one row per Telegram user: `id` (chat_id), `username`, `created_at`, `filter_mode`, `subscribed`, `last_digest_week`
 - `reading_list` — one row per (user, series); `UNIQUE(user_id, series_name)`, foreign key to `users`
+- `release_details` — descriptions and links from Metron, loaded in the background every 6 hours
 
-Series names are stored lowercase. Case, spaces, dashes, commas and colons are ignored when matching against ComicVine.
+Series names are stored lowercase. Case, spaces, dashes, commas and colons are ignored when matching against release titles.
 
 ## Setup
 
@@ -62,7 +66,9 @@ cp keys.env.example keys.env
 Required variables:
 ```
 BOT_KEY=            # Telegram bot token from @BotFather
-COMICVINE_API_KEY=  # https://comicvine.gamespot.com/api/
+METRON_USERNAME=    # https://metron.cloud account
+METRON_PASSWORD=
+COMICVINE_API_KEY=  # backup source, https://comicvine.gamespot.com/api/
 TELEGRAPH_API_KEY=  # https://api.telegra.ph/createAccount
 SQLITE_PATH=        # e.g. comics.db
 ```
@@ -79,7 +85,7 @@ The SQLite tables are created automatically on first run.
 The menu is two-tier:
 
 **Main menu**
-- **📅 Releases** — fetch this week's releases (filtered by your mode) and get a Telegraph link, or several if the digest is too big for one page
+- **📅 This week / ⏭ Next week** — get the week's releases (filtered by your mode) as a Telegraph link, or several if the list is too big for one page
 - **🔔 Subscribe / 🔕 Unsubscribe** — turn the weekly digest on or off
 - **⚙️ Settings** — manage your list and filters
 
@@ -87,7 +93,7 @@ The menu is two-tier:
 - **📋 List** — show your reading list
 - **➕ Add** — add series (type one per line, or upload a `.json` / `.csv` file)
 - **➖ Remove** — remove series (type or upload)
-- **⚙️ Filter mode** — choose what `Releases` shows
+- **⚙️ Filter mode** — choose what your pull lists show
 
 **Filter modes**
 - **📖 Reading List** — only series you follow

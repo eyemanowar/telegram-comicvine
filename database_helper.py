@@ -20,6 +20,15 @@ CREATE TABLE IF NOT EXISTS users (
 );
 """
 
+release_details_table = """
+CREATE TABLE IF NOT EXISTS release_details (
+    id INTEGER PRIMARY KEY,
+    modified TEXT NOT NULL,
+    description TEXT NOT NULL,
+    link TEXT
+);
+"""
+
 # Columns added after the first release. init_db adds them to databases that lack them.
 new_user_columns = {
     'filter_mode': "TEXT DEFAULT 'list_and_first'",
@@ -66,6 +75,7 @@ class DbHandler:
             if column not in existing:
                 conn.execute(f"ALTER TABLE users ADD COLUMN {column} {definition}")
         conn.execute(reading_list_table)
+        conn.execute(release_details_table)
         conn.commit()
         conn.close()
 
@@ -173,5 +183,18 @@ class DbHandler:
     def mark_digest_sent(self, user_id, week_start):
         conn = self.open_connection()
         conn.execute("UPDATE users SET last_digest_week = ? WHERE id = ?", (week_start, user_id))
+        conn.commit()
+        conn.close()
+
+    def get_release_details(self):
+        conn = self.open_connection()
+        rows = conn.execute("SELECT id, modified, description, link FROM release_details").fetchall()
+        conn.close()
+        return {row['id']: row for row in rows}
+
+    def save_release_details(self, release_id, modified, description, link):
+        conn = self.open_connection()
+        conn.execute("INSERT OR REPLACE INTO release_details (id, modified, description, link) VALUES (?, ?, ?, ?)",
+                     (release_id, modified, description, link))
         conn.commit()
         conn.close()

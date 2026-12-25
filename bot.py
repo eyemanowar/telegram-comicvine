@@ -4,7 +4,7 @@ from telegram.error import Forbidden
 from telegram.ext import Application, CommandHandler, ContextTypes, ConversationHandler, MessageHandler, CallbackQueryHandler, filters
 from database_helper import DbHandler
 from telegraph import Telegraph
-from comic_vine import ComicVine
+from releases import Releases, credit_nodes
 from time_helper import Date
 from dotenv import load_dotenv
 from datetime import datetime, time
@@ -26,6 +26,13 @@ DIGEST_TIME = time(10, 0, tzinfo=ZoneInfo("Europe/Warsaw"))
 DIGEST_RETRIES = 3
 DIGEST_RETRY_DELAY = 60 * 60  # seconds
 
+THIS_WEEK = "📅 This week"
+NEXT_WEEK = "⏭ Next week"
+OLD_RELEASES = "📅 Releases"  # still on the keyboards of people who haven't got the new menu yet
+
+DETAILS_INTERVAL = 6 * 60 * 60  # seconds
+DETAILS_PAUSE = 4  # seconds, which leaves some of Metron's 20 requests a minute for the buttons
+
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
@@ -34,7 +41,8 @@ class Bot:
     def __init__(self):
         self.db = DbHandler()
         self.db.init_db()
-        self.comicvine = ComicVine()
+        self.releases = Releases()
+        self.digest_lock = asyncio.Lock()
         self.tg = Telegraph()
         self.date = Date()
         self.settings_menu = ReplyKeyboardMarkup(
@@ -69,7 +77,8 @@ class Bot:
 Track weekly comic releases, filtered to your taste.
 
 MAIN MENU
-📅 Releases — this week's pull list as a Telegraph link
+📅 This week — this week's pull list as a Telegraph link
+⏭ Next week — what's coming out next week
 🔔 Subscribe — get the pull list every Wednesday at 10:00 (Warsaw time)
 ⚙️ Settings — manage your list and filters
 
@@ -77,7 +86,7 @@ SETTINGS
 📋 List — show your reading list
 ➕ Add — add series (type one per line, or upload .json/.csv)
 ➖ Remove — remove series (type or upload)
-⚙️ Filter mode — choose what Releases shows you
+⚙️ Filter mode — choose what your pull lists show
 
 FILTER MODES
 📖 Reading List — only series you follow
@@ -96,7 +105,7 @@ Capitalization doesn't matter. After each add/remove, tap "Yes" to continue or "
     @staticmethod
     def build_main_menu(subscribed):
         return ReplyKeyboardMarkup(
-            [["📅 Releases", UNSUBSCRIBE if subscribed else SUBSCRIBE, "⚙️ Settings"]],
+            [[THIS_WEEK, NEXT_WEEK], [UNSUBSCRIBE if subscribed else SUBSCRIBE, "⚙️ Settings"]],
             resize_keyboard=True,
             input_field_placeholder="Choose an action"
         )
@@ -215,33 +224,47 @@ Capitalization doesn't matter. After each add/remove, tap "Yes" to continue or "
         await update.message.reply_text('Cancelled.', reply_markup=ReplyKeyboardRemove())
         return ConversationHandler.END
 
-    async def get_new_releases(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        user = update.effective_user
-        week = self.date.get_the_current_week()
-        await update.message.reply_text("Getting new releases...")
+    async def show_this_week(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        await self.show_releases(update, self.date.get_the_current_week(), use_backup=True)
 
+    async def show_next_week(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        await self.show_releases(update, self.date.get_the_next_week(), use_backup=False)
+
+    async def show_releases(self, update, week, use_backup):
+        user = update.effective_user
+        await update.message.reply_text("Getting releases...")
         try:
-            sections = await asyncio.to_thread(self.comicvine.get_new_issues, week, user.id)
-        except (RuntimeError, AssertionError) as e:
+            releases, source = await asyncio.to_thread(self.releases.fetch, week, use_backup)
+        except RuntimeError as e:
             logger.error("fetch failed", exc_info=e)
             await update.message.reply_text("Couldn't reach the source. Try again later.")
             return
 
+        sections = self.releases.select(releases, user.id)
         if not sections:
-            await update.message.reply_text(self.empty_message(user.id))
+            await update.message.reply_text(self.empty_message(user.id, week))
             return
 
-        links = await asyncio.to_thread(self.tg.publish, sections)
+        links = await self.publish(week, sections, source)
         await update.message.reply_text(self.format_links(week, links))
 
-    def empty_message(self, user_id):
+    async def publish(self, week, sections, source):
+        return await asyncio.to_thread(self.tg.publish, sections, f"Releases {self.week_name(week)}",
+                                       credit_nodes(source))
+
+    @staticmethod
+    def week_name(week):
+        start, end = (datetime.strptime(day, '%Y-%m-%d') for day in week)
+        return f"{start:%b} {start.day} – {end:%b} {end.day}"
+
+    def empty_message(self, user_id, week):
         """Say that nothing came out, and suggest a filter that shows more."""
         suggestion = {
             'list': "🆕 First Issues or ⭐ List + First",
             'first': "🌐 All Series",
             'list_and_first': "🌐 All Series",
         }.get(self.db.get_filter_mode(user_id))
-        message = "No releases this week for your filter."
+        message = f"No releases for {self.week_name(week)} with your filter."
         if suggestion:
             message += f" To see more, try {suggestion} in ⚙️ Settings → ⚙️ Filter mode."
         return message
@@ -251,8 +274,7 @@ Capitalization doesn't matter. After each add/remove, tap "Yes" to continue or "
         """Build the message with links to every page of the digest."""
         if not any(url for _, url in links):
             return "Couldn't publish the digest. Try again later."
-        start, end = (datetime.strptime(day, '%Y-%m-%d') for day in week)
-        header = f"Your pull list for {start:%b} {start.day} – {end:%b} {end.day}:"
+        header = f"Your pull list for {Bot.week_name(week)}:"
         if len(links) == 1:
             return f"{header}\n{links[0][1]}"
         lines = [f"{number}. {label}: {url or 'could not be published, try again later'}"
@@ -284,7 +306,7 @@ Capitalization doesn't matter. After each add/remove, tap "Yes" to continue or "
     async def unsubscribe(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         user = update.effective_user
         self.db.set_subscribed(user.id, False)
-        await update.message.reply_text("Unsubscribed. You can still tap 📅 Releases at any time.",
+        await update.message.reply_text("Unsubscribed. You can still tap 📅 This week at any time.",
                                         reply_markup=self.main_menu(user.id))
 
     async def send_digests(self, context: ContextTypes.DEFAULT_TYPE):
@@ -292,39 +314,42 @@ Capitalization doesn't matter. After each add/remove, tap "Yes" to continue or "
 
         Runs on schedule and at startup, and again later if anything failed.
         """
-        if not self.digest_is_due():
-            return
-        week = self.date.get_the_current_week()
-        subscribers = self.db.get_pending_subscribers(week[0])
-        if not subscribers:
-            return
+        async with self.digest_lock:  # two runs at once could send the same digest twice
+            if not self.digest_is_due():
+                return
+            week = self.date.get_the_current_week()
+            subscribers = self.db.get_pending_subscribers(week[0])
+            if not subscribers:
+                return
 
-        try:
-            issues = await asyncio.to_thread(self.comicvine.fetch_issues, week)
-        except (RuntimeError, AssertionError) as e:
-            logger.error("Digest: fetching releases failed", exc_info=e)
-            failed = len(subscribers)
-        else:
-            failed = 0
-            for user_id in subscribers:
-                if not await self.send_digest(context.bot, user_id, week, issues):
-                    failed += 1
+            retries = context.job.data or 0
+            last_try = retries >= DIGEST_RETRIES
+            try:
+                # Comic Vine misses many releases early in the week, so it's only used as a last resort.
+                releases, source = await asyncio.to_thread(self.releases.fetch, week, last_try)
+            except RuntimeError as e:
+                logger.error("Digest: fetching releases failed", exc_info=e)
+                failed = len(subscribers)
+            else:
+                failed = 0
+                for user_id in subscribers:
+                    if not await self.send_digest(context.bot, user_id, week, releases, source):
+                        failed += 1
 
-        retries = context.job.data or 0
-        if failed and retries < DIGEST_RETRIES:
-            context.job_queue.run_once(self.send_digests, DIGEST_RETRY_DELAY, data=retries + 1)
+            if failed and not last_try:
+                context.job_queue.run_once(self.send_digests, DIGEST_RETRY_DELAY, data=retries + 1)
 
-    async def send_digest(self, telegram_bot, user_id, week, issues):
+    async def send_digest(self, telegram_bot, user_id, week, releases, source):
         """Send one user's digest. Returns False if it should be tried again later."""
         try:
-            sections = await asyncio.to_thread(self.comicvine.get_new_issues, week, user_id, issues)
+            sections = self.releases.select(releases, user_id)
             if sections:
-                links = await asyncio.to_thread(self.tg.publish, sections)
+                links = await self.publish(week, sections, source)
                 if not any(url for _, url in links):
                     return False
                 text = self.format_links(week, links)
             else:
-                text = self.empty_message(user_id)
+                text = self.empty_message(user_id, week)
             await telegram_bot.send_message(user_id, text)
         except Forbidden:
             logger.warning("Digest: a user blocked the bot, unsubscribing them")
@@ -335,6 +360,32 @@ Capitalization doesn't matter. After each add/remove, tap "Yes" to continue or "
             return False
         self.db.mark_digest_sent(user_id, week[0])
         return True
+
+    async def load_details(self, context: ContextTypes.DEFAULT_TYPE):
+        """Save descriptions and links for this week and next week, slowly enough for Metron's limit."""
+        failures = 0
+        for week in (self.date.get_the_current_week(), self.date.get_the_next_week()):
+            try:
+                releases = await asyncio.to_thread(self.releases.without_details, week)
+            except RuntimeError as e:
+                logger.error("Loading the release list failed", exc_info=e)
+                continue
+            for release in releases:
+                try:
+                    await asyncio.to_thread(self.releases.load_details, release)
+                    failures = 0
+                    await asyncio.sleep(DETAILS_PAUSE)
+                except RuntimeError as e:
+                    logger.error("Loading release details failed", exc_info=e)
+                    failures += 1
+                    if failures == 3:
+                        return  # Metron is probably down; the next run continues from here
+                    await asyncio.sleep(60)
+
+    async def on_startup(self, context: ContextTypes.DEFAULT_TYPE):
+        """Load descriptions first, so a digest missed while the bot was off includes them."""
+        await self.load_details(context)
+        await self.send_digests(context)
 
     async def open_settings(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("Choose settings:", reply_markup=self.settings_menu)
@@ -364,7 +415,8 @@ def build_application(bot, token):
     """Create the Telegram application and connect every button and command to the bot."""
     actions = [
         (CommandHandler, "start", bot.start),
-        (MessageHandler, filters.Text(["📅 Releases"]), bot.get_new_releases),
+        (MessageHandler, filters.Text([THIS_WEEK, OLD_RELEASES]), bot.show_this_week),
+        (MessageHandler, filters.Text([NEXT_WEEK]), bot.show_next_week),
         (MessageHandler, filters.Text([SUBSCRIBE]), bot.subscribe),
         (MessageHandler, filters.Text([UNSUBSCRIBE]), bot.unsubscribe),
         (MessageHandler, filters.Text(["⚙️ Settings"]), bot.open_settings),
@@ -379,7 +431,7 @@ def build_application(bot, token):
         for menu in (bot.build_main_menu(True), bot.build_main_menu(False), bot.settings_menu, bot.filter_menu)
         for row in menu.keyboard
         for button in row
-    ])
+    ] + [OLD_RELEASES])
 
     def ends_conversation(action):
         async def run(update, context):
@@ -416,8 +468,8 @@ def build_application(bot, token):
     # misfire_grace_time=None: run late rather than skip, for example after the computer slept.
     application.job_queue.run_daily(bot.send_digests, DIGEST_TIME, days=((DIGEST_WEEKDAY + 1) % 7,),
                                     job_kwargs={'misfire_grace_time': None})
-    # Catch up if the bot was off on Wednesday morning.
-    application.job_queue.run_once(bot.send_digests, 5)
+    application.job_queue.run_repeating(bot.load_details, DETAILS_INTERVAL)
+    application.job_queue.run_once(bot.on_startup, 5)
     return application
 
 

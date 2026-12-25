@@ -73,10 +73,10 @@ class Telegraph:
         self.title = "This week's releases"
         self.author = "John Doe"
 
-    def make_post(self, content):
+    def make_post(self, content, title=None):
         page_response = requests.post("https://api.telegra.ph/createPage", data={
             "access_token": self.tokken,
-            "title": self.title,
+            "title": title or self.title,
             "author_name": self.author,
             "content": json.dumps(content),
             "return_content": "true"
@@ -90,8 +90,11 @@ class Telegraph:
         else:
             print("Error:", result)
 
-    def publish(self, sections):
-        """Publish a digest. Returns (label, url) for each page; url is None if a page failed."""
+    def publish(self, sections, title=None, footer=()):
+        """Publish a digest. Returns (label, url) for each page; url is None if a page failed.
+
+        The footer nodes are added to every page.
+        """
         links = []
         for label, content in build_pages(sections):
             result = None
@@ -99,7 +102,7 @@ class Telegraph:
                 if attempt:
                     time.sleep(2)
                 try:
-                    result = self.make_post(content)
+                    result = self.make_post(content + list(footer), title)
                 except requests.RequestException as e:
                     logger.error("Telegraph request failed", exc_info=e)
                 if result:

@@ -4,7 +4,7 @@ import urllib
 import json
 import requests
 import logging
-from comic_vine import ComicVine
+from releases import Releases
 from telegraph import Telegraph
 from time_helper import Date
 
@@ -12,11 +12,11 @@ logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO
 )
 
-comicvine = ComicVine()
+releases = Releases()
 tg = Telegraph()
 date = Date()
 
 today = date.get_the_current_week()
 print(today)
-new_issues = comicvine.get_new_issues(today, 1)
-print(tg.publish(new_issues))
+this_week, _ = releases.fetch(today, use_backup=True)
+print(tg.publish(releases.select(this_week, 1)))

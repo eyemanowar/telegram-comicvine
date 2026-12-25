@@ -57,4 +57,5 @@ def test_failed_page_is_retried_and_does_not_hide_the_others(monkeypatch):
     ok = lambda url: {'result': {'url': url}}
     tg = Telegraph()
     tg.make_post = MagicMock(side_effect=[requests.Timeout(), ok('u1'), None, None, ok('u3')])
-    assert tg.publish(['anything']) == [('One', 'u1'), ('Two', None), ('Three', 'u3')]
+    assert tg.publish(['anything'], 'Title', ['footer']) == [('One', 'u1'), ('Two', None), ('Three', 'u3')]
+    assert tg.make_post.call_args.args == (['footer'], 'Title')
